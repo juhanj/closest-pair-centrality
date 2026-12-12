@@ -1,0 +1,26 @@
+.vscode/
+__pycache__/
+git-repo-code/
+NOTES.txt
+run_datasets.sh
+
+data/
+
+log/
+*.log
+
+tests/
+results/individual_algs/
+
+test_*.m
+
+# Ignore everything
+# *
+
+# But do not ignore these files
+# !.gitignore
+# !README.md
+# !LICENSE
+# !python/
+# !python/prediction-features/
+# !python/prediction-features/*
