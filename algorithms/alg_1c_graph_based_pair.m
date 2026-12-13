@@ -103,7 +103,7 @@ function pair = myVersion( points, k_central_nodes, knn_k, adjacent )
 
 	adjacency_matrix = sparse(repmat((1:n_points)', knn_k, 1), neighbor_indices(:), true, n_points, n_points);
 	adjacency_matrix = adjacency_matrix | adjacency_matrix.'; % undirected adjacency
-	distance_matrix = pairwise_distances(points(central_indices, :));
+	distance_matrix = pdist2(points(central_indices, :), points(central_indices, :));
 
 	is_adjacent = full( ...
 		adjacency_matrix(central_indices, central_indices));

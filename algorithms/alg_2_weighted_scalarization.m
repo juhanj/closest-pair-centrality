@@ -112,7 +112,7 @@ end
 
 
 function pair = faster_full_matrix ( points, distance_weight_lambda, n_points )
-	distance_matrix = pairwise_distances(points);
+	distance_matrix = pdist2(points, points);
 	distances_to_mean = vecnorm(points - mean(points, 1), 2, 2);
 	objective_matrix = ...
 		distance_weight_lambda * distance_matrix ...

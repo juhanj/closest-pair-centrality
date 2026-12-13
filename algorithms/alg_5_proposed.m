@@ -1,27 +1,27 @@
 function pair = alg_5_proposed ( points )
-	%PROPOSED Algorithm 5: proposed information-based centroid and close pair.
-	%   pairs = alg_5_proposed(points)
+	% ALG_5_PROPOSED
 	%
-	%   1. Compute all pairwise Euclidean distances and rescale them to [0,1].
-	%   2. Convert to "information" I(i,j) = -log(distance) (distances floored at
-	%      1e-15 to avoid log(0); self-information set to 0).
-	%   3. Node score = sum of I(i,:). Close points contribute a lot, so a high
-	%      score means the point has many close neighbours (centroid-like).
-	%   4. The pair is the two nodes with the highest scores (the red and orange
-	%      points in Mainprog.m's plot); the lowest-score node is the outlier.
+	% Finds the two most centroid-like points using an information-based
+	% scoring of pairwise Euclidean distances.
 	%
-	%   Args:
-	%		points  n-by-d point matrix (n >= 2)
+	% Args:
+	%	points (numeric matrix, n-by-d): Coordinates of given points (n >= 2).
 	%
-	%   Returns:
-	%		pair	1-by-2 row indices into points of the two highest-scoring nodes,
-	%				ordered as i < j
+	% Returns:
+	%	pair (numeric vector, 1-by-2): Row indices into points of the two
+	%		highest-scoring nodes, ordered as i < j.
 	%
-	%   Complexity: O(n^2 d).
-	%   Mainprog.m (ALGORITHM '5', METHOD 1) is a script with a hardcoded dataset;
-	%   this is the same computation as a function. METHOD 1 there encodes pairs
-	%   of coordinates as complex numbers purely as a speed trick for computing the
-	%   Euclidean distance matrix; pairwise_distances gives the same matrix.
+	% Performance:
+	%	Time complexity: O(n^2 d)
+	%	Memory usage: O(n^2)
+	%
+	% Notes:
+	%	1. Computes pairwise Euclidean distances and rescales them to [0, 1].
+	%	2. Converts distances to information I(i,j) = -log(d), floored at
+	%	   1e-15 to avoid log(0), with self-information (diagonal) set to 0.
+	%	3. Node score is the row sum of I(i,:). High scores indicate many
+	%	   close neighbours (centroid-like); the lowest score is the outlier.
+	%	4. Equivalent to Mainprog.m (ALGORITHM '5', METHOD 1).
 
 	arguments
 		points (:, :) double {mustBeReal, mustBeFinite, mustBeNonempty}
@@ -31,21 +31,35 @@ function pair = alg_5_proposed ( points )
 	if n_points < 2
 		error('At least two points are required.');
 	end
-	minimum_distance = 1e-15;
 
-	distance_matrix = pairwise_distances(points);
+	% max() : floor to avoid log(0)
+	% rescale() : normalise to [0,1]
+	% pdist2() : compute pairwise distances
+	% All in one step to avoid wasting memory
+	normalised_distances = ...
+		max(...
+			rescale( ...
+				pdist2(points, points) ), ...
+			1e-15);
 
-	normalised_distances = rescale(distance_matrix); % rescale to [0,1]
-	normalised_distances = max(normalised_distances, minimum_distance); % avoid log(0)
+	% Convert to information
+	% information_matrix = -log( normalised_distances );
 
-	information_matrix = -log(normalised_distances);
+	% --- Step 2: Handle Underflow/Precision Loss Near 1 ---
+	% For values very close to 1, standard log loses precision.
+	% We calculate the delta from 1 and use log1p for maximum accuracy.
+	Delta = normalised_distances - 1;
+	% --- Step 3: Vectorized Information Calculation ---
+	% log1p(x) calculates log(1 + x). Since Delta = L - 1, 
+	% log1p(L - 1) is mathematically identical to log(L), but precision-safe.
+	information_matrix = -log1p(Delta);
 
-	% Force the diagonal (self-distance) to 0 so a node doesn't measure info to itself
-	information_matrix(1:n_points+1:end) = 0;
+	% Force the diagonal (self-distance) to 0 so a node doesn't measure itself
+	information_matrix( 1:n_points+1:end ) = 0;
 
-	information_scores = sum(information_matrix, 2);
+	information_scores = sum( information_matrix, 2 );
 
-	[~, score_ranking] = sort(information_scores, 'descend');
-	selected_pair = sort(score_ranking(1:2));
-	pair = selected_pair(:).';
+	% O(n)
+	[~, selected_pair] = maxk(information_scores, 2);
+	pair = selected_pair.';
 end

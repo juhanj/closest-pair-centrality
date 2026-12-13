@@ -49,7 +49,7 @@ function pair = alg_1a_centrality_filter_closest_pair( ...
 	switch lower(centr_measure)
 		% Mean distance from x_i to all points (medoid-based).
 		case 'medoid' % default
-			centrality_scores = mean(pairwise_distances(points), 2);
+			centrality_scores = mean(pdist2(points, points), 2);
 		% Closeness to the mean of all points: ||x_i - mean(X)||.
 		case 'mean'
 			centrality_scores = vecnorm(points - mean(points, 1), 2, 2);

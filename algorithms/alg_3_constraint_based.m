@@ -93,7 +93,7 @@ end
 % 		return;
 % 	end
 
-% 	distance_matrix = pairwise_distances(points);
+% 	distance_matrix = pdist2(points, points);
 % 	distance_matrix(~feasible_pairs) = inf;
 % 	[~, linear_index] = min(distance_matrix(:));
 % 	[first_point_index, second_point_index] = ...

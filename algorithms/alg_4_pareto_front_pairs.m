@@ -29,7 +29,7 @@ end
 function paretoPairs = myVersion( points )
 	n_points = size(points, 1);
 
-	pair_distance_matrix = pairwise_distances(points);
+	pair_distance_matrix = pdist2(points, points);
 
 	% Distance to the centroid (coordinate-wise mean).
 	% coordinate_mean = mean(points, 1);
