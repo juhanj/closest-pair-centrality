@@ -59,6 +59,7 @@ function run_algorithm(outRoot, rawResultsDir, stamp, algorithmList, datasetMode
 		datasetPath = fullfile(datasetDir, sprintf('%s.csv', datasetID));
 		writematrix(points, datasetPath);
 		datasetPaths{datasetIndex} = datasetPath;
+		fprintf('Dataset: %s | N=%d | D=%d\n', datasetID, size(points, 1), size(points, 2));
 	end
 
 	% Warm-up so first-call overhead does not end up in the first timing
@@ -78,8 +79,15 @@ function run_algorithm(outRoot, rawResultsDir, stamp, algorithmList, datasetMode
 		algDir = fullfile(outRoot, algorithmPrefix);
 		logDir = fullfile(algDir, 'log');
 		ensure_directory(logDir);
-		diary(fullfile(logDir, [algorithmPrefix '.log']));
-		fprintf('\n=== Run started: %s ===\n', stamp);
+		logFile = fullfile(logDir, [algorithmPrefix '.log']);
+		logHandle = fopen(logFile, 'a');
+		if logHandle < 0
+			error('Could not open algorithm log file: %s', logFile);
+		end
+		fprintf(logHandle, '\n=== Run started: %s ===\n', stamp);
+		fclose(logHandle);
+		diary(logFile);
+		fprintf('=== Algorithm %s ===\n', algorithmID);
 		resultRows = cell(num_datasets, 1);
 
 		for datasetIndex = 1:num_datasets
@@ -88,8 +96,7 @@ function run_algorithm(outRoot, rawResultsDir, stamp, algorithmList, datasetMode
 
 			[pairs, runtime] = run_algorithm_on_points(algorithmID, points);
 
-			fprintf('[%s] n=%d runtime=%.6f s pairs=%d\n', datasetID, ...
-				size(points, 1), runtime, size(pairs, 1));
+			fprintf('\t%s: runtime=%.2f s | pairs=%d\n', datasetID, runtime, size(pairs, 1));
 			if isempty(pairs)
 				fprintf('WARNING: [%s] no pair returned\n', datasetID);
 				pairs = [NaN NaN];
@@ -212,7 +219,9 @@ function pairs = call_algorithm(algorithmID, points)
 		case '1a', pairs = alg_1a_centrality_filter_closest_pair(points, kCentralPoints);
 		case '1b', pairs = alg_1b_geometric_median_pair(points, kCentralPoints);
 		case '1c', pairs = alg_1c_graph_based_pair(points, kCentralPoints, neighbourCount);
-		case '2',  pairs = alg_2_weighted_scalarization(points, distanceWeightLambda);
+		case '2'
+			[pairs, ~] = alg_2_weighted_1_opt_front(points);
+			pairs = unique(pairs, 'rows', 'stable');
 		case '3',  pairs = alg_3_constraint_based(points, centralityConstraintTau);
 		case '4'
 			paretoPairs = alg_4_pareto_front_pairs(points);

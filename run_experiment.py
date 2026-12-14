@@ -44,7 +44,8 @@ Metrics for each returned pair:
 		Here, it's the selected pair's percentage excess over the minimum distance.
 	pairness_distance_rank_pct
 		100 * the fraction of all distinct point pairs strictly shorter than
-		the selected pair. Equal-distance ties have the same rank.
+		the selected pair. Equal-distance ties have the same rank. Calculated
+		only with --with-ranks; otherwise this column is NaN.
 	pairness_is_closest_pair
 		True when the gap is less than 1e-9 percentage points. If the closest
 		distance is zero, true only when the selected distance is also zero.
@@ -81,14 +82,15 @@ Summaries:
 	summary_pairs.csv contains all pair rows from the latest experiment, for use
 		by the pairness/centrality plotter.
 
-After the experiment, pairness gap and distance-rank figures and their values
-CSVs are generated automatically. Filenames include the dataset name (e.g.
+After the experiment, pairness gap figures and their values CSVs are generated
+automatically. Filenames include the dataset name (e.g.
 _wine) or _random_N<point count>, and add _r for repeated runs. Single-run and
 repeated-run figures coexist; rerunning the same dataset and mode overwrites
-its figures regardless of the algorithms selected. Rank filenames start with
-pairness_rank_vs_centrality.
-If the percentage gap is undefined, only the rank figure is generated; older
-gap files are not removed. An N range also generates
+its figures regardless of the algorithms selected. If the percentage gap is
+undefined, the figure is skipped and older gap files are not removed.
+For rank figures, run the experiment with --with-ranks (this can use substantial
+memory), then run python plot_rank_figures.py separately before another
+experiment overwrites the summaries. An N range also generates
 linear and logarithmic runtime figures. Use --show-title to show figure titles.
 
 Run `python plot_runtimes.py` to replot the latest N range, with linear and
@@ -149,7 +151,7 @@ def main():
 			custom_dataset_path,
 			args.show_title,
 		)
-		dataset_metrics = compute_reference_metrics(datasets, temp_results_dir)
+		dataset_metrics = compute_reference_metrics(datasets, temp_results_dir, args.with_ranks)
 
 		all_results = build_algorithm_results(args, dataset_metrics, temp_results_dir)
 
@@ -238,6 +240,8 @@ def parse_cli_arguments():
 		choices=ALL_ALGS
 	)
 	parser.add_argument("--show-title", action="store_true", help="show figure titles")
+	parser.add_argument("--with-ranks", action="store_true",
+						help="calculate distance ranks for later plotting (memory intensive)")
 
 	args = parser.parse_args()
 	if args.n is None and args.dataset is None:
@@ -339,14 +343,17 @@ def run_matlab(datasets, temp_results_dir, timestamp, algorithms, custom_dataset
 		f"{'true' if show_title else 'false'})"
 	)
 
+	batch_script = temp_results_dir / "run_matlab_batch.m"
+	batch_script.write_text(matlab_command + ";\n", encoding="utf-8")
+	batch_command = f"addpath('{matlab_string(HERE)}');run('{matlab_string(batch_script)}')"
 	subprocess.run(
-		["matlab", "-batch", matlab_command],
+		["matlab", "-batch", batch_command],
 		cwd=HERE,
 		check=True,
 	)
 
 
-def compute_reference_metrics(datasets, temp_results_dir):
+def compute_reference_metrics(datasets, temp_results_dir, with_ranks=False):
 
 	reference_metrics = {}
 	dataset_dir = temp_results_dir / "datasets"
@@ -368,9 +375,9 @@ def compute_reference_metrics(datasets, temp_results_dir):
 				cKDTree(points)
 				.query(points, k=2)[0][:, 1]
 				.min(),
-			"sorted_distances":
-				np.sort(pdist(points)),
 		}
+		if with_ranks:
+			reference_metrics[dataset.dataset_id]["sorted_distances"] = np.sort(pdist(points))
 
 	return reference_metrics
 
@@ -448,14 +455,10 @@ def compute_pair_metrics(point1_index, point2_index, dataset_info):
 		+ np.linalg.norm(q - dataset_info["center"])
 	) / 2
 
+	sorted_distances = dataset_info.get("sorted_distances")
 	pairness_distance_rank_pct = (
-		100
-		* np.searchsorted(
-			dataset_info["sorted_distances"],
-			pairness_pair_distance,
-			side="left",
-		)
-		/ len(dataset_info["sorted_distances"])
+		100 * np.searchsorted(sorted_distances, pairness_pair_distance, side="left") / len(sorted_distances)
+		if sorted_distances is not None else np.nan
 	)
 
 	closest_pair_distance = dataset_info["closest_pair_distance"]
@@ -538,10 +541,6 @@ def create_summaries( frames ):
 	)
 	summary_stats["centrality_center_definition"] = CENTRALITY_CENTER_DEFINITION
 	summary_stats.to_csv(results_dir / "summary-stats.csv", index=False)
-	
-	pd.set_option("display.width", 250)
-	print(summary_stats.round(3).to_string(index=False))
-	print(f"\nSummaries in {results_dir}")
 
 
 

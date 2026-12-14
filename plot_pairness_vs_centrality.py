@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Plot pairness gap and distance rank versus centrality gap.
+"""Plot pairness gap versus centrality gap.
 
     python plot_pairness_vs_centrality.py
     python plot_pairness_vs_centrality.py --n-points 1000
 
-Requires pandas and matplotlib. Saves gap and rank figures and their plotted
+Requires pandas and matplotlib. Saves gap figures and their plotted
 values to results/figures and results/tables, named by dataset or random point
 count. Repeated-run figures end in _r. When the summary contains multiple point
 counts, select one with --n-points. The legend moves outside if it overlaps a
-plotted point. Algorithm 4 is omitted for repeated runs;
-for a single run its individual pairs are read from summary_pairs.csv (or the
-matching algorithm 4 result CSV) and checked against summary_runs.csv in the
+plotted point. Algorithm 4 is omitted for repeated runs; for a single run,
+the individual pairs for algorithms 2 and 4 are read from summary_pairs.csv (or
+the matching algorithm result CSV) and checked against summary_runs.csv in the
 summary's directory. The y axis is the centrality gap: the pair's mean distance to the
 dataset median, as a percentage of the average point distance to that median.
 Existing summaries need an experiment rerun to use the median center.
-Rows with undefined plot values are excluded. The first and last Pareto-optimal
-points are marked PO. The plotted values CSV retains full precision and pair
-indices.
+Rows with undefined plot values are excluded. The first and last points on the
+1-opt and Pareto-optimal lines are marked 1-opt and PO, respectively. The
+plotted values CSV retains full precision and pair indices.
 If the percentage gap is unavailable for every algorithm (for example, when
-duplicate points make the closest distance zero), only the rank figure is saved.
+duplicate points make the closest distance zero), the gap figure is skipped.
 Any existing gap figure and values CSV are left unchanged.
 """
 import argparse
@@ -40,7 +40,6 @@ X_COLUMN = "pairness_closest_pair_gap_pct"
 X_STD_COLUMN = "pairness_closest_pair_gap_pct_std"
 X_Q25_COLUMN = "pairness_closest_pair_gap_pct_q25"
 X_Q75_COLUMN = "pairness_closest_pair_gap_pct_q75"
-RANK_COLUMN = "pairness_distance_rank_pct"
 Y_COLUMN = "centrality_ratio_to_average"
 Y_STD_COLUMN = "centrality_ratio_to_average_std"
 Y_Q25_COLUMN = "centrality_ratio_to_average_q25"
@@ -197,29 +196,29 @@ def logarithmic_positions(x):
 	return np.where(x == 0, zero_position, x), zero_position
 
 
-def load_algorithm4_pairs(summary_path, n_points, x_column):
+def load_front_pairs(summary_path, n_points, x_column, algorithm_id):
 	root = Path(summary_path).parent
 	runs_path = root / "summary_runs.csv"
 	pairs_path = root / "summary_pairs.csv"
 	if not runs_path.is_file():
 		raise FileNotFoundError(
-			"Algorithm 4's individual pairs require summary_runs.csv beside the summary"
+			f"Algorithm {algorithm_id}'s individual pairs require summary_runs.csv beside the summary"
 		)
 	runs = select_point_count(pd.read_csv(runs_path, dtype={"algorithmID": str}), n_points)
-	runs = runs.loc[runs["algorithmID"].eq("4")]
+	runs = runs.loc[runs["algorithmID"].eq(algorithm_id)]
 	if len(runs) != 1:
-		raise ValueError("Expected exactly one algorithm 4 run in summary_runs.csv")
+		raise ValueError(f"Expected exactly one algorithm {algorithm_id} run in summary_runs.csv")
 	run = runs.iloc[0]
 	paths = [pairs_path] if pairs_path.is_file() else sorted(
-		list(root.glob("alg_4_*.csv"))
-		+ list((root / "alg_4" / "result").glob("alg_4_*.csv"))
-		+ list((root.parent / "individual_algs" / "tables").glob("alg_4_*.csv"))
+		list(root.glob(f"alg_{algorithm_id}_*.csv"))
+		+ list((root / f"alg_{algorithm_id}" / "result").glob(f"alg_{algorithm_id}_*.csv"))
+		+ list((root.parent / "individual_algs" / "tables").glob(f"alg_{algorithm_id}_*.csv"))
 	)
 	candidates = []
 	for path in paths:
 		data = pd.read_csv(path, dtype={"algorithmID": str})
 		matching = data.loc[
-			data["algorithmID"].eq("4")
+			data["algorithmID"].eq(algorithm_id)
 			& data["dataset_id"].eq(run["dataset_id"])
 			& data["n_points"].eq(run["n_points"])
 			& data["seed"].eq(run["seed"])
@@ -228,30 +227,29 @@ def load_algorithm4_pairs(summary_path, n_points, x_column):
 			candidates.append(matching)
 	if len(candidates) != 1:
 		raise ValueError(
-			"Expected one matching algorithm 4 pair dataset; "
+			f"Expected one matching algorithm {algorithm_id} pair dataset; "
 			"rerun the experiment to generate summary_pairs.csv"
 		)
 	pairs = candidates[0]
 	pairs = pairs.dropna(subset=["point1_index", "point2_index"])
 	if len(pairs) != run["n_pairs"]:
-		raise ValueError("Algorithm 4 pair rows do not match summary_runs.csv")
-	pairs["label"] = ALGORITHM_NAMES["4"][0]
+		raise ValueError(f"Algorithm {algorithm_id} pair rows do not match summary_runs.csv")
+	pairs["label"] = ALGORITHM_NAMES.get(algorithm_id, (algorithm_id, algorithm_id))[0]
 	for column in (x_column, Y_COLUMN):
 		pairs[column] = pd.to_numeric(pairs[column], errors="raise")
 		if column in run and not np.isclose(pairs[column].mean(), run[column], equal_nan=True):
-			raise ValueError(f"Algorithm 4 pair {column} does not match summary_runs.csv")
+			raise ValueError(f"Algorithm {algorithm_id} pair {column} does not match summary_runs.csv")
 	valid = np.isfinite(pairs[[x_column, Y_COLUMN]].to_numpy()).all(axis=1)
 	if not valid.all():
-		print(f"Skipping {(~valid).sum()} algorithm 4 pairs with undefined plot values", file=sys.stderr)
+		print(f"Skipping {(~valid).sum()} algorithm {algorithm_id} pairs with undefined plot values", file=sys.stderr)
 	pairs = pairs.loc[valid].copy()
 	if (pairs[[x_column, Y_COLUMN]] < 0).any().any():
 		raise ValueError("Plot metrics must be nonnegative")
 	return pairs
 
 
-def plot_pairness_vs_centrality(summary_path, n_points=None, x_column=X_COLUMN, show_title=False):
-	if x_column not in (X_COLUMN, RANK_COLUMN):
-		raise ValueError(f"Unsupported pairness metric: {x_column}")
+def plot_pairness_vs_centrality(summary_path, n_points=None, x_column=X_COLUMN, show_title=False,
+								 x_label=X_LABEL, title=TITLE):
 	x_std_column = f"{x_column}_std"
 	x_q25_column = f"{x_column}_q25"
 	x_q75_column = f"{x_column}_q75"
@@ -338,22 +336,30 @@ def plot_pairness_vs_centrality(summary_path, n_points=None, x_column=X_COLUMN, 
 	)
 	summary["point1_index"] = np.nan
 	summary["point2_index"] = np.nan
-	if summary["algorithmID"].eq("4").any():
+	for front_algorithm in ("2", "4"):
+		if not summary["algorithmID"].eq(front_algorithm).any():
+			continue
 		if "runs" not in summary:
-			raise ValueError("Algorithm 4 requires the runs column to identify repeated experiments")
-		runs = pd.to_numeric(summary.loc[summary["algorithmID"].eq("4"), "runs"], errors="raise")
+			raise ValueError(f"Algorithm {front_algorithm} requires the runs column to identify repeated experiments")
+		runs = pd.to_numeric(
+			summary.loc[summary["algorithmID"].eq(front_algorithm), "runs"],
+			errors="raise",
+		)
 		if runs.isna().any() or (runs < 1).any():
-			raise ValueError("Algorithm 4 must have a positive run count")
-		summary = summary.loc[~summary["algorithmID"].eq("4")].copy()
+			raise ValueError(f"Algorithm {front_algorithm} must have a positive run count")
 		if runs.iloc[0] == 1:
-			pairs = load_algorithm4_pairs(summary_path, n_points, x_column)
+			summary = summary.loc[~summary["algorithmID"].eq(front_algorithm)].copy()
+			pairs = load_front_pairs(summary_path, n_points, x_column, front_algorithm)
 			for column in (x_std_column, Y_STD_COLUMN):
 				pairs[column] = 0.0
 			for column in (x_q25_column, x_q75_column, Y_Q25_COLUMN, Y_Q75_COLUMN):
 				pairs[column] = np.nan
+			pairs["label"] = ""
 			summary = pd.concat([summary, pairs], ignore_index=True)
+		elif front_algorithm == "4":
+			summary = summary.loc[~summary["algorithmID"].eq(front_algorithm)].copy()
 	if summary.empty:
-		raise ValueError("No algorithms remain to plot after excluding repeated algorithm 4 runs")
+		raise ValueError("No algorithms remain to plot after excluding repeated front runs")
 
 	x = summary[x_column].to_numpy()
 	x_std = summary[x_std_column].to_numpy()
@@ -375,14 +381,22 @@ def plot_pairness_vs_centrality(summary_path, n_points=None, x_column=X_COLUMN, 
 	labels = []
 	handles = []
 	algorithm_ids = summary["algorithmID"].drop_duplicates().tolist()
-	if "4" in algorithm_ids:
-		pareto_indices = np.flatnonzero(summary["algorithmID"].eq("4").to_numpy())
-		pareto_order = pareto_indices[np.lexsort((y[pareto_indices], x[pareto_indices]))]
+	for front_algorithm in ("2", "4"):
+		if front_algorithm not in algorithm_ids:
+			continue
+		front_indices = np.flatnonzero(summary["algorithmID"].eq(front_algorithm).to_numpy())
+		front_order = front_indices[np.lexsort((y[front_indices], x[front_indices]))]
 		label_column = summary.columns.get_loc("label")
-		summary.iloc[pareto_indices, label_column] = ""
-		summary.iloc[pareto_order[[0, -1]], label_column] = "PO"
-		ax.plot(x[pareto_order], y[pareto_order], linestyle="--",
-				color=colors["4"], linewidth=1.5, zorder=1)
+		summary.iloc[front_indices, label_column] = ""
+		summary.iloc[front_order[[0, -1]], label_column] = ALGORITHM_NAMES[front_algorithm][0]
+		ax.plot(
+			x[front_order],
+			y[front_order],
+			linestyle="-" if front_algorithm == "2" else "--",
+			color=colors[front_algorithm],
+			linewidth=1.5,
+			zorder=1,
+		)
 	for index, (_, row) in enumerate(summary.iterrows()):
 		color = colors[row["algorithmID"]]
 		ax.errorbar(
@@ -402,8 +416,8 @@ def plot_pairness_vs_centrality(summary_path, n_points=None, x_column=X_COLUMN, 
 			labels.append(ax.annotate(row["label"], (x[index], y[index]),
 									  xytext=(5, 5), textcoords="offset points", fontsize=16))
 	if show_title:
-		ax.set_title(TITLE if x_column == X_COLUMN else "Pairness Rank vs Centrality", fontsize=16)
-	ax.set_xlabel(X_LABEL if x_column == X_COLUMN else "Pairness distance rank (%)", fontsize=16)
+		ax.set_title(title, fontsize=16)
+	ax.set_xlabel(x_label, fontsize=16)
 	ax.set_ylabel(Y_LABEL, fontsize=16)
 	ax.tick_params(axis="both", labelsize=16)
 	ax.set_xlim(left=0)
@@ -413,7 +427,7 @@ def plot_pairness_vs_centrality(summary_path, n_points=None, x_column=X_COLUMN, 
 	for algorithm in algorithm_ids:
 		legend_handles.append(Line2D(
 			[], [], color=colors[algorithm], marker=markers[algorithm],
-			linestyle="--" if algorithm == "4" else "none",
+			linestyle="-" if algorithm == "2" else "--" if algorithm == "4" else "none",
 			linewidth=1.5, markersize=9,
 		))
 		legend_labels.append(algorithm_legend_label(algorithm))
@@ -431,9 +445,8 @@ def plot_pairness_vs_centrality(summary_path, n_points=None, x_column=X_COLUMN, 
 	return fig
 
 
-def write_plot_values_csv(plot_values, output_path, x_column=X_COLUMN):
+def write_plot_values_csv(plot_values, output_path, x_column=X_COLUMN, x_name="x_pairness_gap_pct"):
 	plot_values = plot_values.copy()
-	x_name = "x_pairness_gap_pct" if x_column == X_COLUMN else "x_pairness_distance_rank_pct"
 	plot_values.rename(columns={
 		x_column: x_name,
 		f"{x_column}_std": f"{x_name}_std",
@@ -461,28 +474,19 @@ def write_plot_values_csv(plot_values, output_path, x_column=X_COLUMN):
 
 
 def save_plots(summary_path, n_points=None, output_path=DEFAULT_OUTPUT, tables_dir=HERE / "results" / "tables", show_title=False):
-	rank_stem = output_path.stem.replace("pairness_vs_centrality", "pairness_rank_vs_centrality", 1)
-	if rank_stem == output_path.stem:
-		rank_stem = f"pairness_rank_{rank_stem}"
-	for x_column, output in (
-		(X_COLUMN, output_path),
-		(RANK_COLUMN, output_path.with_name(f"{rank_stem}{output_path.suffix}")),
-	):
-		try:
-			fig = plot_pairness_vs_centrality(summary_path, n_points, x_column, show_title)
-		except NoPairnessGapValues as error:
-			print(f"Warning: {error} Skipping {output} and its values CSV; "
-				  "existing files are unchanged. Trying the rank figure.", file=sys.stderr)
-			continue
-		try:
-			output.parent.mkdir(parents=True, exist_ok=True)
-			fig.savefig(output, dpi=300)
-			debug_csv = tables_dir / f"{output.stem}_values_figure.csv"
-			write_plot_values_csv(fig.plot_values, debug_csv, x_column)
-			print(f"Saved graph to {output}")
-			print(f"Saved plotted values to {debug_csv}")
-		finally:
-			plt.close(fig)
+	try:
+		fig = plot_pairness_vs_centrality(summary_path, n_points, show_title=show_title)
+	except NoPairnessGapValues as error:
+		print(f"Warning: {error} Skipping {output_path} and its values CSV; "
+			  "existing files are unchanged.", file=sys.stderr)
+		return
+	try:
+		output_path.parent.mkdir(parents=True, exist_ok=True)
+		fig.savefig(output_path, dpi=300)
+		debug_csv = tables_dir / f"{output_path.stem}_values_figure.csv"
+		write_plot_values_csv(fig.plot_values, debug_csv)
+	finally:
+		plt.close(fig)
 
 
 def main():
